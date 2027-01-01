@@ -4,10 +4,13 @@ import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:file_picker/file_picker.dart';
+
 import '../models/media_item.dart';
 import '../utils/storage_utils.dart';
 import '../providers/seasons_provider.dart';
 import '../platform/vlc_launcher.dart';
+import '../services/bulk_download_service.dart';
 
 class SingleSeriesScreen extends StatefulWidget {
   final MediaItem series;
@@ -21,6 +24,7 @@ class SingleSeriesScreen extends StatefulWidget {
 class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
   late MediaItem _series;
   bool _isFavorite = false;
+  bool _isBulkDownloading = false;
   Episode? _selectedEpisode;
 
   @override
@@ -300,9 +304,9 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                 vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.primaryContainer,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .primaryContainer,
                                 borderRadius: BorderRadius.circular(25),
                                 boxShadow: [
                                   BoxShadow(
@@ -318,9 +322,9 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                 genre.title,
                                 style: GoogleFonts.vazirmatn(
                                   fontSize: 14,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onPrimaryContainer,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onPrimaryContainer,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -371,9 +375,10 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                 seasonsProvider.errorMessage,
                                 style: GoogleFonts.vazirmatn(
                                   fontSize: 14,
-                                  color: Theme.of(
-                                    context,
-                                  ).textTheme.bodyMedium?.color,
+                                  color: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.color,
                                 ),
                               ),
                               const SizedBox(height: 15),
@@ -391,13 +396,33 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                         ),
                         const SizedBox(height: 30),
                       ] else if (seasonsProvider.seasons.isNotEmpty) ...[
-                        Text(
-                          'فصل‌ها',
-                          style: GoogleFonts.vazirmatn(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
+                        Row(
+                          children: [
+                            Text(
+                              'فصل‌ها',
+                              style: GoogleFonts.vazirmatn(
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            const Spacer(),
+                            ElevatedButton.icon(
+                              onPressed: _isBulkDownloading
+                                  ? null
+                                  : () => _startBulkDownload(
+                                      seasonsProvider.seasons,
+                                    ),
+                              icon: const Icon(Icons.download_for_offline),
+                              label: Text(
+                                'دانلود همه قسمت‌ها',
+                                style: GoogleFonts.vazirmatn(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 16),
                         // Seasons list
@@ -407,9 +432,9 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                               margin: const EdgeInsets.only(bottom: 16),
                               decoration: BoxDecoration(
                                 color: isDarkMode
-                                    ? Theme.of(
-                                        context,
-                                      ).colorScheme.surfaceVariant
+                                    ? Theme.of(context)
+                                          .colorScheme
+                                          .surfaceVariant
                                     : Colors.white,
                                 borderRadius: BorderRadius.circular(16),
                                 boxShadow: [
@@ -428,12 +453,39 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                   style: GoogleFonts.vazirmatn(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w600,
-                                    color: Theme.of(
-                                      context,
-                                    ).textTheme.bodyLarge?.color,
+                                    color: Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge
+                                        ?.color,
                                   ),
                                 ),
                                 children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      20,
+                                      4,
+                                      20,
+                                      8,
+                                    ),
+                                    child: Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: OutlinedButton.icon(
+                                        onPressed: _isBulkDownloading
+                                            ? null
+                                            : () =>
+                                                  _startBulkDownload([season]),
+                                        icon: const Icon(Icons.download),
+                                        label: Text(
+                                          'دانلود همه قسمت‌های این فصل',
+                                          style: GoogleFonts.vazirmatn(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                   // Episodes list
                                   ...season.episodes.map((episode) {
                                     return ListTile(
@@ -446,26 +498,28 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                         episode.title,
                                         style: GoogleFonts.vazirmatn(
                                           fontSize: 16,
-                                          color: Theme.of(
-                                            context,
-                                          ).textTheme.bodyLarge?.color,
+                                          color: Theme.of(context)
+                                              .textTheme
+                                              .bodyLarge
+                                              ?.color,
                                         ),
                                       ),
                                       subtitle: Text(
                                         episode.duration ?? '',
                                         style: GoogleFonts.vazirmatn(
                                           fontSize: 14,
-                                          color: Theme.of(
-                                            context,
-                                          ).textTheme.bodyMedium?.color,
+                                          color: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.color,
                                         ),
                                       ),
                                       trailing: Container(
                                         padding: const EdgeInsets.all(8),
                                         decoration: BoxDecoration(
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.primary,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
                                           borderRadius: BorderRadius.circular(
                                             12,
                                           ),
@@ -501,6 +555,218 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
         },
       ),
     );
+  }
+
+  /// Bulk download: pick a quality, pick one folder, then every episode of
+  /// the given seasons is downloaded into that folder, one after another.
+  Future<void> _startBulkDownload(List<Season> seasons) async {
+    final episodes = seasons.expand((s) => s.episodes).toList();
+    if (episodes.isEmpty) return;
+
+    // Qualities offered across these episodes, best first.
+    final qualityCounts = <String, int>{};
+    for (final episode in episodes) {
+      final seen = <String>{};
+      for (final source in episode.sources) {
+        final quality = source.quality.trim();
+        if (quality.isNotEmpty && seen.add(quality)) {
+          qualityCounts[quality] = (qualityCounts[quality] ?? 0) + 1;
+        }
+      }
+    }
+    final qualities = qualityCounts.keys.toList()
+      ..sort((a, b) => _qualityValue(b).compareTo(_qualityValue(a)));
+
+    String? chosenQuality = '';
+    if (qualities.length > 1) {
+      chosenQuality = await showModalBottomSheet<String>(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        ),
+        builder: (sheetContext) {
+          return Padding(
+            padding: const EdgeInsets.all(25),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'دانلود همه قسمت‌ها (${episodes.length} قسمت)',
+                  style: GoogleFonts.vazirmatn(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'کیفیت دانلود را انتخاب کنید. اگر قسمتی این کیفیت را '
+                  'نداشته باشد، کیفیت موجود همان قسمت دانلود می‌شود.',
+                  style: GoogleFonts.vazirmatn(fontSize: 14),
+                ),
+                const SizedBox(height: 16),
+                ...qualities.map(
+                  (quality) => ListTile(
+                    leading: const Icon(Icons.hd),
+                    title: Text(
+                      quality,
+                      style: GoogleFonts.vazirmatn(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'موجود برای ${qualityCounts[quality]} قسمت',
+                      style: GoogleFonts.vazirmatn(fontSize: 13),
+                    ),
+                    onTap: () => Navigator.pop(sheetContext, quality),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (chosenQuality == null || !mounted) return;
+    } else if (qualities.length == 1) {
+      chosenQuality = qualities.first;
+    }
+
+    final items = <BulkDownloadItem>[];
+    for (final season in seasons) {
+      for (var i = 0; i < season.episodes.length; i++) {
+        final episode = season.episodes[i];
+        final source = BulkDownloadService.pickSource(episode, chosenQuality);
+        if (source != null) {
+          items.add(
+            BulkDownloadItem(
+              seasonTitle: season.title,
+              episode: episode,
+              source: source,
+              episodeIndex: i + 1,
+            ),
+          );
+        }
+      }
+    }
+    if (items.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لینک دانلودی برای قسمت‌ها پیدا نشد')),
+        );
+      }
+      return;
+    }
+
+    final folder = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: 'پوشه دانلود همه قسمت‌ها را انتخاب کنید',
+    );
+    if (folder == null || !mounted) return;
+
+    setState(() => _isBulkDownloading = true);
+    var cancelled = false;
+    final progress = ValueNotifier<BulkDownloadProgress?>(null);
+
+    final dialogFuture = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(
+            'در حال دانلود قسمت‌ها',
+            style: GoogleFonts.vazirmatn(fontWeight: FontWeight.bold),
+          ),
+          content: ValueListenableBuilder<BulkDownloadProgress?>(
+            valueListenable: progress,
+            builder: (context, value, _) {
+              if (value == null) {
+                return const SizedBox(
+                  height: 60,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              final percent = value.fraction == null
+                  ? ''
+                  : ' • ${(value.fraction! * 100).toStringAsFixed(0)}٪';
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'قسمت ${value.currentIndex} از ${value.totalCount}$percent',
+                    style: GoogleFonts.vazirmatn(fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    value.episodeTitle,
+                    style: GoogleFonts.vazirmatn(fontSize: 14),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(value: value.fraction),
+                  const SizedBox(height: 12),
+                  Text(
+                    'دانلودشده: ${value.downloadedCount} • '
+                    'موجود بود: ${value.skippedCount} • '
+                    'ناموفق: ${value.failedCount}',
+                    style: GoogleFonts.vazirmatn(fontSize: 13),
+                  ),
+                ],
+              );
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => cancelled = true,
+              child: Text(
+                'لغو دانلود',
+                style: GoogleFonts.vazirmatn(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    BulkDownloadResult? result;
+    Object? error;
+    try {
+      result = await BulkDownloadService().downloadAll(
+        items: items,
+        baseDirectory: folder,
+        seriesTitle: _series.title,
+        isCancelled: () => cancelled,
+        onProgress: (value) => progress.value = value,
+      );
+    } catch (e) {
+      error = e;
+    }
+
+    if (mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+      setState(() => _isBulkDownloading = false);
+    }
+    await dialogFuture;
+    progress.dispose();
+
+    if (!mounted) return;
+    final message = error != null
+        ? 'خطا در دانلود: $error'
+        : result!.cancelled
+        ? 'دانلود لغو شد. ${result.downloadedCount} قسمت دانلود شد.'
+        : 'تمام شد: ${result.downloadedCount} قسمت دانلود شد'
+              '${result.skippedCount > 0 ? '، ${result.skippedCount} قسمت از قبل موجود بود' : ''}'
+              '${result.failedCount > 0 ? '، ${result.failedCount} قسمت ناموفق بود' : ''}'
+              '\n${result.outputDirectory}';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
+    );
+  }
+
+  int _qualityValue(String quality) {
+    final match = RegExp(r'(\d+)').firstMatch(quality);
+    return match == null ? 0 : int.parse(match.group(1)!);
   }
 
   void _showEpisodeOptionsDialog(Episode episode) {
@@ -559,9 +825,10 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                           episode.description,
                           style: GoogleFonts.vazirmatn(
                             fontSize: 16,
-                            color: Theme.of(
-                              context,
-                            ).textTheme.bodyMedium?.color,
+                            color: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.color,
                           ),
                         ),
                       ],
@@ -602,12 +869,15 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                               ),
                             ),
                             subtitle: Text(
-                              source.type.isEmpty ? 'فرمت پیشفرض' : source.type.toUpperCase(),
+                              source.type.isEmpty
+                                  ? 'فرمت پیشفرض'
+                                  : source.type.toUpperCase(),
                               style: GoogleFonts.vazirmatn(
                                 fontSize: 14,
-                                color: Theme.of(
-                                  context,
-                                ).textTheme.bodyMedium?.color,
+                                color: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.color,
                               ),
                             ),
                             trailing: const Icon(Icons.arrow_forward_ios),
@@ -692,12 +962,15 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                             ),
                           ),
                           Text(
-                            source.type.isEmpty ? 'فرمت پیشفرض' : source.type.toUpperCase(),
+                            source.type.isEmpty
+                                ? 'فرمت پیشفرض'
+                                : source.type.toUpperCase(),
                             style: GoogleFonts.vazirmatn(
                               fontSize: 16,
-                              color: Theme.of(
-                                context,
-                              ).textTheme.bodyMedium?.color,
+                              color: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.color,
                             ),
                           ),
                         ],
