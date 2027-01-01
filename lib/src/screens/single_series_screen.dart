@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -407,6 +410,19 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                               ),
                             ),
                             const Spacer(),
+                            OutlinedButton.icon(
+                              onPressed: () =>
+                                  _exportDownloadLinks(seasonsProvider.seasons),
+                              icon: const Icon(Icons.link),
+                              label: Text(
+                                'لینک‌های دانلود',
+                                style: GoogleFonts.vazirmatn(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             ElevatedButton.icon(
                               onPressed: _isBulkDownloading
                                   ? null
@@ -470,19 +486,38 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
                                     child: Align(
                                       alignment:
                                           AlignmentDirectional.centerStart,
-                                      child: OutlinedButton.icon(
-                                        onPressed: _isBulkDownloading
-                                            ? null
-                                            : () =>
-                                                  _startBulkDownload([season]),
-                                        icon: const Icon(Icons.download),
-                                        label: Text(
-                                          'دانلود همه قسمت‌های این فصل',
-                                          style: GoogleFonts.vazirmatn(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          OutlinedButton.icon(
+                                            onPressed: _isBulkDownloading
+                                                ? null
+                                                : () => _startBulkDownload([
+                                                    season,
+                                                  ]),
+                                            icon: const Icon(Icons.download),
+                                            label: Text(
+                                              'دانلود همه قسمت‌های این فصل',
+                                              style: GoogleFonts.vazirmatn(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          OutlinedButton.icon(
+                                            onPressed: () =>
+                                                _exportDownloadLinks([season]),
+                                            icon: const Icon(Icons.link),
+                                            label: Text(
+                                              'لینک‌های این فصل',
+                                              style: GoogleFonts.vazirmatn(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -762,6 +797,233 @@ class _SingleSeriesScreenState extends State<SingleSeriesScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
     );
+  }
+
+  /// Export every episode link at once, for external download managers
+  /// such as IDM: copy all links, or save them as a TXT/M3U file.
+  Future<void> _exportDownloadLinks(List<Season> seasons) async {
+    final episodes = seasons.expand((s) => s.episodes).toList();
+    if (episodes.isEmpty) return;
+
+    final qualityCounts = <String, int>{};
+    for (final episode in episodes) {
+      final seen = <String>{};
+      for (final source in episode.sources) {
+        final quality = source.quality.trim();
+        if (quality.isNotEmpty && seen.add(quality)) {
+          qualityCounts[quality] = (qualityCounts[quality] ?? 0) + 1;
+        }
+      }
+    }
+    final qualities = qualityCounts.keys.toList()
+      ..sort((a, b) => _qualityValue(b).compareTo(_qualityValue(a)));
+
+    String? chosenQuality = '';
+    if (qualities.length > 1) {
+      chosenQuality = await showModalBottomSheet<String>(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+        ),
+        builder: (sheetContext) {
+          return Padding(
+            padding: const EdgeInsets.all(25),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'لینک‌های دانلود (${episodes.length} قسمت)',
+                  style: GoogleFonts.vazirmatn(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'کیفیت لینک‌ها را انتخاب کنید. اگر قسمتی این کیفیت را '
+                  'نداشته باشد، کیفیت موجود همان قسمت داده می‌شود.',
+                  style: GoogleFonts.vazirmatn(fontSize: 14),
+                ),
+                const SizedBox(height: 16),
+                ...qualities.map(
+                  (quality) => ListTile(
+                    leading: const Icon(Icons.hd),
+                    title: Text(
+                      quality,
+                      style: GoogleFonts.vazirmatn(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'موجود برای ${qualityCounts[quality]} قسمت',
+                      style: GoogleFonts.vazirmatn(fontSize: 13),
+                    ),
+                    onTap: () => Navigator.pop(sheetContext, quality),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (chosenQuality == null || !mounted) return;
+    } else if (qualities.length == 1) {
+      chosenQuality = qualities.first;
+    }
+
+    final items = <BulkDownloadItem>[];
+    for (final season in seasons) {
+      for (var i = 0; i < season.episodes.length; i++) {
+        final episode = season.episodes[i];
+        final source = BulkDownloadService.pickSource(episode, chosenQuality);
+        if (source != null) {
+          items.add(
+            BulkDownloadItem(
+              seasonTitle: season.title,
+              episode: episode,
+              source: source,
+              episodeIndex: i + 1,
+            ),
+          );
+        }
+      }
+    }
+    if (items.isEmpty || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لینک دانلودی برای قسمت‌ها پیدا نشد')),
+        );
+      }
+      return;
+    }
+
+    final linksText = items.map((item) => item.source.url).join('\n');
+    final baseName = BulkDownloadService.sanitizeFileName(_series.title);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
+      ),
+      builder: (sheetContext) {
+        return Padding(
+          padding: const EdgeInsets.all(25),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'لینک‌های دانلود (${items.length} قسمت)',
+                style: GoogleFonts.vazirmatn(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'لینک‌ها را کپی کنید و در IDM از بخش '
+                'Tasks ← Add batch download پیست کنید، '
+                'یا فایل TXT را ذخیره و همان‌جا وارد کنید.',
+                style: GoogleFonts.vazirmatn(fontSize: 14),
+              ),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: const Icon(Icons.copy),
+                title: Text(
+                  'کپی همه لینک‌ها',
+                  style: GoogleFonts.vazirmatn(fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: linksText));
+                  if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'لینک ${items.length} قسمت کپی شد؛ '
+                          'در IDM پیست کنید',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.description),
+                title: Text(
+                  'ذخیره فایل TXT (برای IDM)',
+                  style: GoogleFonts.vazirmatn(fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await _saveLinksFile(
+                    fileName: '$baseName-links.txt',
+                    content: '$linksText\n',
+                    count: items.length,
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.playlist_play),
+                title: Text(
+                  'ذخیره فایل M3U (پلی‌لیست)',
+                  style: GoogleFonts.vazirmatn(fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final buffer = StringBuffer('#EXTM3U\n');
+                  for (final item in items) {
+                    buffer.writeln(
+                      '#EXTINF:-1,${item.seasonTitle} - '
+                      '${BulkDownloadService.fileNameFor(item)}',
+                    );
+                    buffer.writeln(item.source.url);
+                  }
+                  await _saveLinksFile(
+                    fileName: '$baseName-links.m3u',
+                    content: buffer.toString(),
+                    count: items.length,
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _saveLinksFile({
+    required String fileName,
+    required String content,
+    required int count,
+  }) async {
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'ذخیره لینک‌های دانلود',
+        fileName: fileName,
+        bytes: utf8.encode(content),
+      );
+      if (path == null || !mounted) return;
+      // On desktop saveFile may only return the chosen path.
+      final file = File(path);
+      if (!await file.exists() || await file.length() == 0) {
+        await file.writeAsString(content);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('لینک $count قسمت ذخیره شد:\n$path'),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطا در ذخیره فایل: $e')));
+    }
   }
 
   int _qualityValue(String quality) {
