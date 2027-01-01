@@ -1,0 +1,50 @@
+name: Build Windows Portable
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main]
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-windows-portable.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Windows
+        run: flutter build windows --release
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath release\CCloud-windows-portable.zip -Force
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: CCloud-windows-portable
+          path: release/CCloud-windows-portable.zip
+
+      - name: Publish portable ZIP as release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bulk-download-build-${{ github.run_number }}
+          name: CCloud Windows Portable (bulk download)
+          files: release/CCloud-windows-portable.zip
